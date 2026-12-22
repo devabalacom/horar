@@ -53,10 +53,18 @@ export const grahaGen = (id: GrahaId) => (id === "rahu" || id === "ketu" ? NODES
 export const grahaGlyph = (id: GrahaId) => (id === "rahu" || id === "ketu" ? NODES[id].glyph : PLANETS[id].glyph);
 
 /**
- * Which lunar node: "mean" or "true" (osculating). Set it to what the
- * reference J108 is configured with.
+ * Which lunar node: "mean" or "true" (osculating). J108 uses the true node
+ * by default; with the mean one Rahu lands in another sign in about 3% of
+ * moments.
  */
-export const NODE_KIND: "mean" | "true" = "mean";
+export const NODE_KIND: "mean" | "true" = "true";
+
+/**
+ * Whether planet positions are corrected for annual aberration. J108 takes
+ * them without it (with it the Sun is ~20″ off J108), so it is off. Light
+ * time is applied either way.
+ */
+const ABERRATION = false;
 
 /** Sign rulers, Aries to Pisces. */
 export const SIGN_RULERS: PlanetId[] = [
@@ -126,9 +134,20 @@ export function ayanamsa(date: Date): number {
   return 23.245524743 + (precession(T) - precession(T0) + nutation) / 3600;
 }
 
+/** Constant of annual aberration, arcsec. */
+const KAPPA = 20.49552;
+
 function tropicalLongitude(id: PlanetId, date: Date): number {
-  if (id === "moon") return EclipticGeoMoon(MakeTime(date)).lon;
-  return Ecliptic(GeoVector(PLANETS[id].body, date, true)).elon;
+  if (id === "moon") {
+    // The lunar theory gives the apparent Moon, annual aberration included;
+    // take it out the classical way: Δλ = −κ·cos(λ☉ − λ) / cos β.
+    const m = EclipticGeoMoon(MakeTime(date));
+    if (ABERRATION) return m.lon;
+    const sun = Ecliptic(GeoVector(Body.Sun, date, true)).elon;
+    const aberration = (-KAPPA * Math.cos((sun - m.lon) * rad)) / Math.cos(m.lat * rad) / 3600;
+    return norm(m.lon - aberration);
+  }
+  return Ecliptic(GeoVector(PLANETS[id].body, date, ABERRATION)).elon;
 }
 
 /** Sidereal longitude of a graha. */
