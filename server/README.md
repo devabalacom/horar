@@ -11,9 +11,8 @@ in front of it.
 1. The browser sends the same inputs the page has: topic, moment, city
    coordinates, time zone, the question. The server **casts the chart itself**
    with the code in `../src/lib`, so it never trusts a chart from the client.
-2. From the chart it builds search facets (the topic, failed considerations,
-   the significators' debilities, reception, the main aspect, refranation, the
-   Moon) and runs one Postgres full-text query per facet over the books
+2. From the chart it builds search facets (the topic and its house, the
+   lords and the karaka, what stands in the house, ithasala, the Moon) and runs one Postgres full-text query per facet over the books
    (Russian stemmer). Passages hit by several facets rank first, up to ~12k
    tokens.
 3. Claude (`CLAUDE_MODEL`, Opus 5.5 by default) writes the reading from the
@@ -61,11 +60,10 @@ reading card shows the "coming soon" text.
 ## Load the books
 
 The five books live in `../books/` (gitignored, the files the owner sent).
-They are Vedic Prashna texts while the chart is cast the Western way, so
-each book is tagged with the question areas it speaks to (`--topics`:
+They are Vedic Prashna texts, and the chart is cast the same way (sidereal,
+Lahiri, whole signs). Each book is tagged with the question areas it speaks to (`--topics`:
 `general`, `work`, `money`, `health`, `love`, `move`) and a reading searches
-the books of its area plus the `general` ones. Searching the chart's
-Western terms (peregrine, hour ruler…) found nothing in them.
+the books of its area plus the `general` ones.
 
 ```bash
 T="Практикум по индийской астрологии вопроса"

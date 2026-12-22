@@ -1,128 +1,108 @@
-import { type PlanetId, SIGN_RULERS, degInSign, signIndex } from "@/lib/astro";
+import { type GrahaId, type PlanetId, SIGN_RULERS, degInSign, delta, signIndex } from "@/lib/astro";
 
 /**
- * Essential dignities as Lilly used them: domicile, exaltation, triplicity
- * (his day/night rulers, Mars for water both ways), Egyptian terms and
- * Chaldean faces — and the debilities, detriment and fall.
+ * Dignity of a graha by sign, the Parashari way: exaltation, moolatrikona,
+ * own sign, the sign of a friend, a neutral or an enemy (natural
+ * relationships), debilitation. Plus combustion and natural benefics and
+ * malefics.
  */
 
-const EXALTATION: Partial<Record<PlanetId, number>> = {
+/** Exaltation sign (0 = Aries). Debilitation is the opposite sign. */
+const EXALTATION: Record<PlanetId, number> = {
   sun: 0, moon: 1, mercury: 5, venus: 11, mars: 9, jupiter: 3, saturn: 6,
 };
 
-/** Fire, earth, air, water: [day, night]. */
-export const TRIPLICITY: [PlanetId, PlanetId][] = [
-  ["sun", "jupiter"],
-  ["venus", "moon"],
-  ["saturn", "mercury"],
-  ["mars", "mars"],
-];
-
-/** Egyptian terms: [ruler, end degree] for each sign, Aries first. */
-const TERMS: [PlanetId, number][][] = [
-  [["jupiter", 6], ["venus", 12], ["mercury", 20], ["mars", 25], ["saturn", 30]],
-  [["venus", 8], ["mercury", 14], ["jupiter", 22], ["saturn", 27], ["mars", 30]],
-  [["mercury", 6], ["jupiter", 12], ["venus", 17], ["mars", 24], ["saturn", 30]],
-  [["mars", 7], ["venus", 13], ["mercury", 19], ["jupiter", 26], ["saturn", 30]],
-  [["jupiter", 6], ["venus", 11], ["saturn", 18], ["mercury", 24], ["mars", 30]],
-  [["mercury", 7], ["venus", 17], ["jupiter", 21], ["mars", 28], ["saturn", 30]],
-  [["saturn", 6], ["mercury", 14], ["jupiter", 21], ["venus", 28], ["mars", 30]],
-  [["mars", 7], ["venus", 11], ["mercury", 19], ["jupiter", 24], ["saturn", 30]],
-  [["jupiter", 12], ["venus", 17], ["mercury", 21], ["saturn", 26], ["mars", 30]],
-  [["mercury", 7], ["jupiter", 14], ["venus", 22], ["saturn", 26], ["mars", 30]],
-  [["mercury", 7], ["venus", 13], ["jupiter", 20], ["mars", 25], ["saturn", 30]],
-  [["venus", 12], ["jupiter", 16], ["mercury", 19], ["mars", 28], ["saturn", 30]],
-];
-
-/** Faces run in Chaldean order from Mars at 0° Aries. */
-const FACE_ORDER: PlanetId[] = ["mars", "sun", "venus", "mercury", "moon", "saturn", "jupiter"];
-
-export type DignityKind = "domicile" | "exaltation" | "triplicity" | "term" | "face";
-
-export const DIGNITY_LABELS: Record<DignityKind, { name: string; via: string }> = {
-  domicile: { name: "обитель", via: "через управление" },
-  exaltation: { name: "экзальтация", via: "через экзальтацию" },
-  triplicity: { name: "триплицитность", via: "через триплицитность" },
-  term: { name: "терм", via: "через терм" },
-  face: { name: "лик", via: "через лик" },
+/** Moolatrikona: sign and degree range [from, to). */
+const MOOLATRIKONA: Record<PlanetId, [number, number, number]> = {
+  sun: [4, 0, 20],
+  moon: [1, 3, 30],
+  mercury: [5, 15, 20],
+  venus: [6, 0, 15],
+  mars: [0, 0, 12],
+  jupiter: [8, 0, 10],
+  saturn: [10, 0, 20],
 };
 
-/** Who rules each dignity at a point of the zodiac. */
-export function rulersAt(lon: number, isDay: boolean): Record<DignityKind, PlanetId | null> {
+/** Natural relationships (naisargika maitri): friends and enemies; the rest are neutral. */
+const FRIENDS: Record<PlanetId, PlanetId[]> = {
+  sun: ["moon", "mars", "jupiter"],
+  moon: ["sun", "mercury"],
+  mars: ["sun", "moon", "jupiter"],
+  mercury: ["sun", "venus"],
+  jupiter: ["sun", "moon", "mars"],
+  venus: ["mercury", "saturn"],
+  saturn: ["mercury", "venus"],
+};
+const ENEMIES: Record<PlanetId, PlanetId[]> = {
+  sun: ["venus", "saturn"],
+  moon: [],
+  mars: ["mercury"],
+  mercury: ["moon"],
+  jupiter: ["mercury", "venus"],
+  venus: ["sun", "moon"],
+  saturn: ["sun", "moon", "mars"],
+};
+
+export type Dignity = "exalted" | "moolatrikona" | "own" | "friend" | "neutral" | "enemy" | "debilitated";
+
+export const DIGNITY_LABELS: Record<Dignity, string> = {
+  exalted: "экзальтация",
+  moolatrikona: "мулатрикона",
+  own: "собственный знак",
+  friend: "знак друга",
+  neutral: "нейтральный знак",
+  enemy: "знак врага",
+  debilitated: "падение",
+};
+
+/** Strong, middling or weak, for the notes and the verdict. */
+export const DIGNITY_STRENGTH: Record<Dignity, "strong" | "mid" | "weak"> = {
+  exalted: "strong", moolatrikona: "strong", own: "strong", friend: "mid", neutral: "mid", enemy: "weak", debilitated: "weak",
+};
+
+export function relation(of: PlanetId, to: PlanetId): "friend" | "neutral" | "enemy" {
+  if (FRIENDS[of].includes(to)) return "friend";
+  if (ENEMIES[of].includes(to)) return "enemy";
+  return "neutral";
+}
+
+export function dignityOf(id: PlanetId, lon: number): Dignity {
   const sign = signIndex(lon);
   const deg = degInSign(lon);
-  const exalted = (Object.keys(EXALTATION) as PlanetId[]).find((p) => EXALTATION[p] === sign) ?? null;
-  return {
-    domicile: SIGN_RULERS[sign],
-    exaltation: exalted,
-    triplicity: TRIPLICITY[sign % 4][isDay ? 0 : 1],
-    term: TERMS[sign].find(([, end]) => deg < end)![0],
-    face: FACE_ORDER[(sign * 3 + Math.floor(deg / 10)) % 7],
-  };
+  const [mtSign, from, to] = MOOLATRIKONA[id];
+  // The Moon (Taurus) and Mercury (Virgo) have exaltation and moolatrikona in
+  // one sign: exalted up to where the moolatrikona begins.
+  if (EXALTATION[id] === sign && !(mtSign === sign && deg >= from)) return "exalted";
+  if ((EXALTATION[id] + 6) % 12 === sign) return "debilitated";
+  if (mtSign === sign && deg >= from && deg < to) return "moolatrikona";
+  const lord = SIGN_RULERS[sign];
+  if (lord === id) return "own";
+  return relation(id, lord);
 }
 
-export type PlanetState = {
-  dignities: DignityKind[];
-  detriment: boolean;
-  fall: boolean;
-  peregrine: boolean;
-  /** Dispositors: the planets that receive this one, and through what. */
-  receivedBy: { planet: PlanetId; via: DignityKind[] }[];
+/** Combustion orbs from the Sun; Mercury and Venus have smaller ones when retrograde. */
+const COMBUST: Partial<Record<PlanetId, [number, number]>> = {
+  moon: [12, 12], mars: [17, 17], mercury: [14, 12], jupiter: [11, 11], venus: [10, 8], saturn: [15, 15],
 };
 
-export function planetState(id: PlanetId, lon: number, isDay: boolean): PlanetState {
-  const rulers = rulersAt(lon, isDay);
-  const sign = signIndex(lon);
-  const kinds = Object.keys(rulers) as DignityKind[];
-  const dignities = kinds.filter((k) => rulers[k] === id);
-  const detriment = SIGN_RULERS[(sign + 6) % 12] === id;
-  const fall = EXALTATION[id] !== undefined && (EXALTATION[id]! + 6) % 12 === sign;
-
-  const receivedBy: PlanetState["receivedBy"] = [];
-  for (const k of kinds) {
-    const r = rulers[k];
-    if (!r || r === id) continue;
-    const entry = receivedBy.find((x) => x.planet === r);
-    if (entry) entry.via.push(k);
-    else receivedBy.push({ planet: r, via: [k] });
-  }
-
-  return { dignities, detriment, fall, peregrine: dignities.length === 0, receivedBy };
+export function isCombust(id: PlanetId, lon: number, speed: number, sunLon: number): boolean {
+  const orb = COMBUST[id];
+  if (!orb) return false;
+  return Math.abs(delta(lon, sunLon)) < (speed < 0 ? orb[1] : orb[0]);
 }
 
-export function describeState(s: PlanetState): string {
-  const parts = s.dignities.map((d) => DIGNITY_LABELS[d].name);
-  if (s.detriment) parts.push("изгнание");
-  if (s.fall) parts.push("падение");
-  if (s.peregrine) parts.push("перегрин");
-  return parts.join(", ");
+/**
+ * Natural benefics and malefics. The Moon is a benefic when waxing; Mercury
+ * is counted a benefic here (a malefic only when joined by malefics, which
+ * the reading weighs).
+ */
+export function isBenefic(id: GrahaId, moonWaxing: boolean): boolean {
+  if (id === "jupiter" || id === "venus" || id === "mercury") return true;
+  if (id === "moon") return moonWaxing;
+  return false;
 }
 
-const STRONG: DignityKind[] = ["domicile", "exaltation"];
-
-export type Reception = {
-  aInB: DignityKind[];
-  bInA: DignityKind[];
-  strength: "strong" | "weak" | "one-way" | "none";
-};
-
-/** Whether a stands in b's dignities, and b in a's. */
-export function reception(a: PlanetId, aLon: number, b: PlanetId, bLon: number, isDay: boolean): Reception {
-  const at = (lon: number, p: PlanetId) => {
-    const r = rulersAt(lon, isDay);
-    return (Object.keys(r) as DignityKind[]).filter((k) => r[k] === p);
-  };
-  const aInB = at(aLon, b);
-  const bInA = at(bLon, a);
-  let strength: Reception["strength"] = "none";
-  if (aInB.length && bInA.length) {
-    strength = aInB.some((k) => STRONG.includes(k)) && bInA.some((k) => STRONG.includes(k)) ? "strong" : "weak";
-  } else if (aInB.length || bInA.length) {
-    strength = "one-way";
-  }
-  return { aInB, bInA, strength };
-}
-
-export function viaList(kinds: DignityKind[]): string {
-  return kinds.map((k) => DIGNITY_LABELS[k].via).join(", ");
+/** Parivartana: each stands in the other's sign. */
+export function exchange(a: PlanetId, aLon: number, b: PlanetId, bLon: number): boolean {
+  return a !== b && SIGN_RULERS[signIndex(aLon)] === b && SIGN_RULERS[signIndex(bLon)] === a;
 }
