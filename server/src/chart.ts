@@ -78,7 +78,7 @@ export function cast(req: ChartRequest): Cast {
       JSON.stringify([
         // Bumped when the chart is cast by different rules, so readings of
         // the old chart are not served from the cache.
-        "sidereal-lahiri-whole-sign-v1",
+        "sidereal-lahiri-whole-sign-v2-true-node-no-aberration",
         found ? `${req.category}/${req.topic}` : `house/${house}`,
         date.toISOString(),
         req.lat.toFixed(2),
