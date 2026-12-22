@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { PLANETS, ROMAN, castChart, formatPosition, zonedToDate } from "@/lib/astro";
-import { describeState, viaList } from "@/lib/dignities";
-import { type Judgement, judge } from "@/lib/judgement";
+import { PLANETS, ROMAN, SIGNS, formatDms, formatPosition, grahaName, zonedToDate, castChart } from "@/lib/astro";
+import { DUSTHANA, type Judgement, dignityText, judge } from "@/lib/judgement";
 import { HOUSE_MEANINGS, findTopic } from "@/lib/topics";
 
 /**
@@ -77,6 +76,9 @@ export function cast(req: ChartRequest): Cast {
   const key = createHash("sha256")
     .update(
       JSON.stringify([
+        // Bumped when the chart is cast by different rules, so readings of
+        // the old chart are not served from the cache.
+        "sidereal-lahiri-whole-sign-v1",
         found ? `${req.category}/${req.topic}` : `house/${house}`,
         date.toISOString(),
         req.lat.toFixed(2),
@@ -110,64 +112,52 @@ export function dossier(c: Cast): string {
   const local = (d: Date) => fmt.format(d);
   const lines: string[] = [];
 
+  lines.push("Карта: сидерический зодиак, аянамша Лахири, дома целыми знаками (знак = дом), без куспидов.");
   lines.push(`Тема: ${c.title} — ${c.topicText}`);
-  lines.push(`Дом квезита: ${ROMAN[j.house - 1]} (${HOUSE_MEANINGS[j.house]})`);
+  lines.push(`Дом вопроса: ${ROMAN[j.house - 1]} (${HOUSE_MEANINGS[j.house]}), знак ${SIGNS[j.houseSign].name}, управитель — ${name(j.houseLord)}.`);
+  lines.push(`Карака темы: ${j.natural ? name(j.natural) : "не задана"}.`);
   if (req.question) lines.push(`Вопрос своими словами: «${req.question}»`);
   lines.push(
     `Момент: ${pad(req.day)}.${pad(req.month)}.${req.year} ${pad(req.hour)}:${pad(req.minute)} (${req.tz})${req.city ? `, ${req.city}` : ""}`,
   );
   lines.push(
-    `Асцендент ${formatPosition(chart.asc)}, MC ${formatPosition(chart.mc)}; карта ${chart.isDay ? "дневная" : "ночная"}; Луна ${j.moonWaxing ? "растущая" : "убывающая"}${chart.hourRuler ? `; управитель часа — ${name(chart.hourRuler)}` : ""}.`,
+    `Лагна ${formatPosition(chart.asc)} (I дом — ${SIGNS[chart.ascSign].name}), управитель лагны — ${name(j.lagnaLord)}; аянамша ${formatDms(chart.ayanamsa)}; Луна ${j.moonWaxing ? "растущая" : "убывающая"}.`,
   );
+  lines.push(`В доме вопроса: ${j.occupants.length ? j.occupants.map(grahaName).join(", ") : "планет нет"}.`);
+
   lines.push("");
-  lines.push(`Предварительный вердикт: ${j.verdict.title}. ${j.verdict.text}`);
-  lines.push(`Карта ${j.radical ? "радикальна" : "с оговорками"}.`);
-  for (const k of j.considerations) lines.push(`- Проверка (${k.level}): ${k.title}. ${k.text}`);
+  lines.push("Базовый слой:");
+  for (const k of j.considerations) lines.push(`- (${k.level}) ${k.title}. ${k.text}`);
 
   lines.push("");
   lines.push("Сигнификаторы:");
   for (const s of j.significators) {
     const r = s.row;
     lines.push(
-      `- ${s.role}: ${name(s.planet)} (${s.subtitle}) — ${formatPosition(r.lon)}, ${ROMAN[r.house - 1]} дом; ` +
-        `достоинства: ${describeState(r.state) || "—"}` +
-        (r.statuses.length ? `; статус: ${r.statuses.join(", ")}` : "") +
-        (r.state.receivedBy.length
-          ? `; принимается: ${r.state.receivedBy.map((x) => `${name(x.planet)} (${viaList(x.via)})`).join(", ")}`
-          : ""),
+      `- ${s.role}: ${name(s.planet)} (${s.subtitle}) — ${formatPosition(r.lon)}, накшатра ${r.nakshatra.name} (пада ${r.nakshatra.pada}), ${ROMAN[r.house - 1]} дом${DUSTHANA.includes(r.house) ? " (дустхана)" : ""}; ` +
+        `достоинство: ${dignityText(r)}` +
+        (r.statuses.length ? `; статус: ${r.statuses.join(", ")}` : ""),
     );
   }
-  if (j.natural) lines.push(`Натуральный сигнификатор темы: ${name(j.natural)}.`);
+  if (j.exchange) lines.push(`Паривартана: ${name(j.lagnaLord)} и ${name(j.houseLord)} в знаках друг друга.`);
 
-  if (j.reception) {
-    const r = j.reception;
-    const label = { strong: "сильный взаимный", weak: "слабый взаимный", "one-way": "в одну сторону", none: "нет" }[r.strength];
-    lines.push(
-      `Рецепция ${name(r.a)} — ${name(r.b)}: ${label}` +
-        (r.aInB.length ? `; ${name(r.a)} в достоинствах ${PLANETS[r.b].gen} (${viaList(r.aInB)})` : "") +
-        (r.bInA.length ? `; ${name(r.b)} в достоинствах ${PLANETS[r.a].gen} (${viaList(r.bInA)})` : "") +
-        ".",
-    );
-  }
-
+  lines.push("");
+  lines.push(`Предварительный вердикт по аспекту управителей: ${j.verdict.title}. ${j.verdict.text}`);
   for (const h of j.helpers) {
     lines.push(
       h.kind === "translation"
-        ? `Передача света: ${name(h.planet)} отходит от ${PLANETS[h.from].gen} и сходится (${h.aspect.name}) с ${PLANETS[h.to].gen}${h.received ? "; посредник в достоинствах обоих сигнификаторов" : ""}.`
-        : `Собирание света: ${name(h.from)} и ${name(h.to)} сходятся с ${PLANETS[h.planet].gen}, который принимает обоих.`,
+        ? `Накта: ${name(h.planet)} отходит от ${PLANETS[h.from].gen} и сходится (${h.aspect.name}) с ${PLANETS[h.to].gen}.`
+        : `Ямая: ${name(h.from)} и ${name(h.to)} сходятся с ${PLANETS[h.planet].gen}.`,
     );
-  }
-  if (j.antiscia) {
-    lines.push(`${j.antiscia.kind === "antiscion" ? "Антисцион" : "Контр-антисцион"} ${name(j.antiscia.a)} — ${name(j.antiscia.b)}, орбис ${j.antiscia.orb.toFixed(2)}°.`);
   }
 
   if (j.main) {
     const m = j.main;
     const now = m.now
-      ? `${m.now.aspect.name}, орбис ${m.now.orb.toFixed(1)}°, ${m.now.applying ? "сходящийся" : "расходящийся"}`
-      : "сейчас вне орбиса";
+      ? `${m.now.aspect.name}, орбис ${m.now.orb.toFixed(1)}°, ${m.now.applying ? "итхасала (сходящийся)" : "ишрафа (расходящийся)"}`
+      : "сейчас вне орбиса дипташа";
     lines.push("");
-    lines.push(`Главный аспект ${name(m.a)} — ${name(m.b)}: ${now}.`);
+    lines.push(`Таджика-аспект ${name(m.a)} — ${name(m.b)}: ${now}.`);
     if (m.course.perfection) {
       lines.push(
         `Точный ${m.course.perfection.aspect.name} наступит ${local(m.course.perfection.date)} местного времени (осталось ${m.course.perfection.distance.toFixed(1)}°).`,
@@ -175,8 +165,7 @@ export function dossier(c: Cast): string {
     } else {
       lines.push("Точного аспекта до смены знака нет.");
     }
-    if (m.course.refranation) lines.push("Рефранация: одна из планет разворачивается до точного аспекта.");
-    if (m.timing) lines.push(`Ориентир по срокам: ${m.timing}.`);
+    if (m.course.refranation) lines.push("Итхасала срывается: одна из планет уходит в ретроград до точного аспекта.");
     for (const ev of m.course.events) lines.push(`- ${local(ev.date).slice(0, 10)}: ${ev.text}`);
   }
 
@@ -184,14 +173,14 @@ export function dossier(c: Cast): string {
   lines.push(
     j.moonNext
       ? `Следующий аспект Луны: ${j.moonNext.aspect.name}, планета — ${name(j.moonNext.planet)}, точный ${local(j.moonNext.date)} местного времени.`
-      : "Луна без курса: до выхода из знака точных аспектов не сделает.",
+      : "Луна до выхода из знака точных аспектов не сделает.",
   );
 
   lines.push("");
-  lines.push("Все планеты:");
+  lines.push("Все грахи (дом — целым знаком):");
   for (const p of j.planets) {
     lines.push(
-      `- ${name(p.id)}: ${formatPosition(p.lon)}, ${ROMAN[p.house - 1]} дом, ${describeState(p.state) || "—"}${p.statuses.length ? `, ${p.statuses.join(", ")}` : ""}`,
+      `- ${grahaName(p.id)}: ${formatPosition(p.lon)}, накшатра ${p.nakshatra.name} (пада ${p.nakshatra.pada}), ${ROMAN[p.house - 1]} дом, ${dignityText(p)}${p.statuses.length ? `, ${p.statuses.join(", ")}` : ""}`,
     );
   }
   return lines.join("\n");
@@ -204,11 +193,10 @@ function anyWord(text: string): string | null {
 }
 
 /**
- * Search facets for the books. The books are Vedic Prashna practicums while
- * the chart is cast the Western way, so the chart's technical terms
- * (peregrine, hour ruler, reception) are not looked up: the books do not use
- * them. The search is about the matter asked — the topic, its house, the
- * asker's own words — and the planets that signify it.
+ * Search facets for the books. The books are Vedic Prashna practicums and the
+ * chart is cast the same way (sidereal, whole signs), so the search uses
+ * their vocabulary: the matter asked — the topic, its house, the asker's own
+ * words — the lords and the karaka, and how the books phrase the rules.
  */
 const HOUSE_ORDINALS = ["", "первый", "второй", "третий", "четвёртый", "пятый", "шестой", "седьмой", "восьмой", "девятый", "десятый", "одиннадцатый", "двенадцатый"];
 
@@ -222,11 +210,13 @@ export function facets(c: Cast): string[] {
   }
   for (const s of j.significators) out.add(name(s.planet));
   if (j.natural) out.add(name(j.natural));
-  if (j.main?.timing) out.add("сроки or время or когда");
   // How the Prashna books phrase the rules a horary verdict rests on.
   out.add(`${j.house} дом or ${HOUSE_ORDINALS[j.house]} дом`);
   out.add("итхасала or ишрафа or сходящийся аспект");
   out.add("хозяин лагны or управитель лагны or хозяин дома вопроса");
+  out.add(`хозяин ${HOUSE_ORDINALS[j.house].replace(/ый$|ой$|ий$/, "ого")} дома`);
+  out.add("карака or каракой or сигнификатор");
   out.add("Луна вопрос");
+  if (j.occupants.length) out.add(j.occupants.map(grahaName).join(" or "));
   return [...out].map((s) => s.slice(0, 300));
 }

@@ -3,8 +3,9 @@
 import HoraryWheel from "@/components/HoraryWheel";
 import BookVerdict from "@/components/ReadingCard";
 import type { Built } from "@/components/HoraryApp";
-import { PLANETS, ROMAN, formatPosition } from "@/lib/astro";
-import { describeState, viaList } from "@/lib/dignities";
+import { type GrahaId, PLANETS, ROMAN, SIGNS, formatDms, formatPosition, grahaGlyph, grahaName } from "@/lib/astro";
+import { DUSTHANA, dignityText } from "@/lib/judgement";
+import { HOUSE_MEANINGS } from "@/lib/topics";
 
 const pad = (s: string) => s.padStart(2, "0");
 
@@ -17,13 +18,12 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
   const meta = [
     `${pad(wall.day)}.${pad(wall.month)}.${wall.year} ${pad(wall.hour)}:${pad(wall.minute)} (${chart.tz})`,
     place.label,
-    `асцендент в ${formatPosition(chart.asc)}`,
-    chart.isDay ? "карта дневная" : "карта ночная",
+    `лагна в ${formatPosition(chart.asc)}`,
+    `аянамша Лахири ${formatDms(chart.ayanamsa)}`,
     j.moonWaxing ? "Луна растущая" : "Луна убывающая",
-    chart.hourRuler ? `час ${PLANETS[chart.hourRuler].gen}` : null,
-  ].filter(Boolean);
+  ];
 
-  const highlight = j.significators.map((s) => s.planet);
+  const highlight: GrahaId[] = j.significators.map((s) => s.planet);
 
   return (
     <div className="result">
@@ -37,29 +37,48 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
         <BookVerdict key={JSON.stringify(request)} chart={request} judgement={j} />
       </article>
 
-      {/* ---------- wheel ---------- */}
+      {/* ---------- chart ---------- */}
       <article className="r-card">
-        <h3 className="r-card__title">Карта хорара</h3>
+        <h3 className="r-card__title">Карта прашны</h3>
         <p className="r-card__lead">
-          Дома по Региомонтану на момент вопроса, у куспидов — их градусы. Подсвечены сигнификаторы; линии в
-          центре — аспекты в орбисе: зелёные гармоничные, терракотовые напряжённые. Уран, Нептун, Плутон и узлы
-          Луны показаны бледнее и пунктиром — для контекста: традиционный хорар по ним не судит.
+          Сидерический зодиак, аянамша Лахири, дома целыми знаками: знак лагны — I дом, следующий знак — II и
+          так далее, без куспидов. Северо-индийская схема: I дом вверху, счёт против часовой стрелки, цифра в
+          доме — номер знака (1 — Овен). Подсвечены сигнификаторы и дом вопроса.
         </p>
-        <HoraryWheel chart={chart} highlight={highlight} grid={j.grid} />
+        <HoraryWheel chart={chart} planets={j.planets} house={j.house} highlight={highlight} />
       </article>
 
-      {/* ---------- considerations ---------- */}
+      {/* ---------- base layer ---------- */}
       <article className="r-card">
-        <div className="r-card__head">
-          <h3 className="r-card__title">Готова ли карта к суждению?</h3>
-          <span className={`badge badge--${j.radical ? "ok" : "warn"}`}>
-            {j.radical ? "радикальна" : "с оговорками"}
-          </span>
-        </div>
+        <h3 className="r-card__title">Сфера вопроса → дом → сигнификатор</h3>
         <p className="r-card__lead">
-          Традиционные проверки перед тем, как читать карту. Если всё в порядке, карта радикальна и работает в
-          полную силу.
+          Базовый слой разбора: сфера жизни определяет дом, дом — это знак, у знака есть управитель; карака
+          показывает сферу по своей природе.
         </p>
+        <dl className="sig__facts">
+          <div>
+            <dt>Дом вопроса</dt>
+            <dd>
+              {ROMAN[j.house - 1]} — {HOUSE_MEANINGS[j.house]}
+            </dd>
+          </div>
+          <div>
+            <dt>Знак дома</dt>
+            <dd>{SIGNS[j.houseSign].name}</dd>
+          </div>
+          <div>
+            <dt>Управитель дома</dt>
+            <dd>{PLANETS[j.houseLord].name}</dd>
+          </div>
+          <div>
+            <dt>Карака темы</dt>
+            <dd>{j.natural ? PLANETS[j.natural].name : "—"}</dd>
+          </div>
+          <div>
+            <dt>В доме вопроса</dt>
+            <dd>{j.occupants.length ? j.occupants.map(grahaName).join(", ") : "нет планет"}</dd>
+          </div>
+        </dl>
         <ul className="checks">
           {j.considerations.map((c) => (
             <li key={c.title} className={`check-item check-item--${c.level}`}>
@@ -67,12 +86,6 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
               <p>{c.text}</p>
             </li>
           ))}
-          {j.considerations.length === 0 && (
-            <li className="check-item check-item--ok">
-              <strong>Препятствий для суждения нет</strong>
-              <p>Ни одно из классических условий не нарушено.</p>
-            </li>
-          )}
         </ul>
       </article>
 
@@ -80,7 +93,8 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
       <article className="r-card">
         <h3 className="r-card__title">Сигнификаторы</h3>
         <p className="r-card__lead">
-          Главные действующие лица карты. Сила или слабость планеты переносится на то, что она обозначает.
+          Главные действующие лица карты: управитель лагны — вы, управитель дома вопроса — то, о чём спросили,
+          карака — сфера по природе, Луна — ум спрашивающего и ход дела.
         </p>
         <div className="sig-grid">
           {j.significators.map((s) => (
@@ -96,12 +110,21 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
                   <dd>{formatPosition(s.row.lon)}</dd>
                 </div>
                 <div>
-                  <dt>Дом</dt>
-                  <dd>{ROMAN[s.row.house - 1]}</dd>
+                  <dt>Накшатра</dt>
+                  <dd>
+                    {s.row.nakshatra.name}, пада {s.row.nakshatra.pada}
+                  </dd>
                 </div>
                 <div>
-                  <dt>Достоинства</dt>
-                  <dd>{describeState(s.row.state)}</dd>
+                  <dt>Дом</dt>
+                  <dd>
+                    {ROMAN[s.row.house - 1]}
+                    {DUSTHANA.includes(s.row.house) ? " (дустхана)" : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Достоинство</dt>
+                  <dd>{dignityText(s.row)}</dd>
                 </div>
                 {s.row.statuses.length > 0 && (
                   <div>
@@ -110,59 +133,27 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
                   </div>
                 )}
               </dl>
-              <span className="sig__sub-title">Принимается</span>
-              <ul className="sig__rec">
-                {s.row.state.receivedBy.map((r) => (
-                  <li key={r.planet}>
-                    <span>{PLANETS[r.planet].name}</span>
-                    <span>{viaList(r.via)}</span>
-                  </li>
-                ))}
-              </ul>
             </div>
           ))}
         </div>
 
-        {j.natural && (
+        {j.exchange && (
           <p className="note">
-            <strong>Натуральный сигнификатор темы — {PLANETS[j.natural].name}.</strong> Он показывает предмет
-            вопроса по своей природе и читается вместе с управителем дома; его состояние — в таблице планет.
-          </p>
-        )}
-
-        {j.reception && (
-          <div className={`note note--rec note--${j.reception.strength}`}>
             <strong>
-              {j.reception.strength === "strong"
-                ? "Сильный взаимный приём между сигнификаторами"
-                : j.reception.strength === "weak"
-                  ? "Слабый взаимный приём между сигнификаторами"
-                  : j.reception.strength === "one-way"
-                    ? "Приём в одну сторону"
-                    : "Приёма между сигнификаторами нет"}
-            </strong>
-            <p>
-              {j.reception.aInB.length > 0 &&
-                `${PLANETS[j.reception.a].name} стоит в достоинствах планеты ${PLANETS[j.reception.b].gen} (${viaList(j.reception.aInB)}). `}
-              {j.reception.bInA.length > 0 &&
-                `${PLANETS[j.reception.b].name} стоит в достоинствах планеты ${PLANETS[j.reception.a].gen} (${viaList(j.reception.bInA)}). `}
-              {j.reception.strength === "strong" &&
-                "Через обитель или экзальтацию: стороны расположены друг к другу, приём может помочь даже при трудном аспекте."}
-              {j.reception.strength === "weak" &&
-                "Через триплицитность, терм или лик: лёгкая взаимная симпатия, на вердикт почти не влияет."}
-              {j.reception.strength === "none" && "Сигнификаторы не стоят в достоинствах друг друга."}
-            </p>
-          </div>
+              Обмен знаками: {PLANETS[j.lagnaLord].name} и {PLANETS[j.houseLord].name} стоят в знаках друг друга.
+            </strong>{" "}
+            Паривартана связывает вас и предмет вопроса и смягчает трудный аспект между ними.
+          </p>
         )}
       </article>
 
       {/* ---------- main aspect ---------- */}
       {j.main && (
         <article className="r-card">
-          <h3 className="r-card__title">Главный аспект</h3>
+          <h3 className="r-card__title">Аспект управителей: итхасала или ишрафа</h3>
           <p className="r-card__lead">
-            Аспект между сигнификаторами спрашивающего и вопроса. Сходящийся говорит, что событие складывается;
-            расходящийся — что момент прошёл.
+            Таджика-аспект между управителем лагны и управителем дома вопроса, в пределах орбов дипташа.
+            Сходящийся (итхасала) — дело складывается; расходящийся (ишрафа) — момент прошёл.
           </p>
           <div className="aspect-box">
             <p className="aspect-box__pair">
@@ -171,14 +162,13 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
             </p>
             <p className="aspect-box__meta">
               {j.main.now
-                ? `Орбис ${j.main.now.orb.toFixed(1).replace(".", ",")}° · ${j.main.now.applying ? "сходящийся" : "расходящийся"}`
+                ? `Орбис ${j.main.now.orb.toFixed(1).replace(".", ",")}° · ${j.main.now.applying ? "итхасала (сходящийся)" : "ишрафа (расходящийся)"}`
                 : "Сейчас вне орбиса"}
-              {j.main.timing && ` · срок ${j.main.timing}`}
             </p>
             {j.main.course.refranation && (
               <p className="aspect-box__warn">
-                Рефранация: одна из планет разворачивается раньше, чем аспект становится точным. Дело подходит к
-                завершению, но не складывается.
+                Итхасала срывается: одна из планет уходит в ретроград раньше, чем аспект становится точным. Дело
+                подходит к завершению, но не складывается.
               </p>
             )}
             <div className="sky">
@@ -206,7 +196,8 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
                 )}
               </ol>
               <p className="sky__note">
-                Посчитано по эфемериде от момента вопроса, время местное. Это движение планет, а не дата события.
+                Посчитано по эфемериде от момента вопроса в сидерическом зодиаке, время местное. Это движение
+                планет, а не дата события.
               </p>
             </div>
           </div>
@@ -217,42 +208,31 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
                   hours(j.moonNext.date) < 24
                     ? `${Math.max(1, Math.round(hours(j.moonNext.date)))} ч`
                     : `${(hours(j.moonNext.date) / 24).toFixed(1).replace(".", ",")} сут`
-                }. Это сценарий, по которому пойдёт дело.`
-              : "до выхода из знака Луна не сделает точных аспектов — она без курса."}
+                }.`
+              : "до выхода из знака Луна не сделает точных аспектов."}
           </p>
         </article>
       )}
 
       {/* ---------- helpers ---------- */}
-      {(j.helpers.length > 0 || j.antiscia) && (
+      {j.helpers.length > 0 && (
         <article className="r-card">
-          <h3 className="r-card__title">Посредники и скрытые связи</h3>
+          <h3 className="r-card__title">Посредники</h3>
           <p className="r-card__lead">
-            Когда сигнификаторы не сходятся сами, дело может довести третья планета: перенести свет от одного к
-            другому или собрать обоих к себе. Антисции показывают скрытую связь по зеркальным градусам.
+            Когда управители не сходятся сами, дело может довести третья планета: перенести свет от одного к
+            другому (накта) или собрать обоих к себе (ямая).
           </p>
           <ul className="checks">
             {j.helpers.map((h) => (
               <li key={`${h.kind}-${h.planet}`} className="check-item check-item--ok">
-                <strong>{h.kind === "translation" ? "Передача света" : "Собирание света"}</strong>
+                <strong>{h.kind === "translation" ? "Накта — передача света" : "Ямая — собирание света"}</strong>
                 <p>
                   {h.kind === "translation"
-                    ? `${PLANETS[h.planet].name} отходит от планеты ${PLANETS[h.from].gen} и идёт к аспекту «${h.aspect.name}» с планетой ${PLANETS[h.to].gen}: дело складывается через посредника.`
-                    : `${PLANETS[h.from].name} и ${PLANETS[h.to].name} приходят к аспекту с планетой ${PLANETS[h.planet].gen}, и она принимает обоих: дело решает третья, более весомая сторона.`}
-                  {h.received && h.kind === "translation" && " Посредник стоит в достоинствах обеих сторон — это доводит дело надёжнее."}
+                    ? `${PLANETS[h.planet].name} отходит от ${PLANETS[h.from].gen} и идёт к аспекту «${h.aspect.name}» с ${PLANETS[h.to].gen}: дело складывается через посредника.`
+                    : `${PLANETS[h.from].name} и ${PLANETS[h.to].name} приходят к аспекту с ${PLANETS[h.planet].gen}: дело решает третья, более весомая сторона.`}
                 </p>
               </li>
             ))}
-            {j.antiscia && (
-              <li className={`check-item check-item--${j.antiscia.kind === "antiscion" ? "ok" : "warn"}`}>
-                <strong>{j.antiscia.kind === "antiscion" ? "Антисцион" : "Контр-антисцион"}</strong>
-                <p>
-                  {PLANETS[j.antiscia.a].name} и {PLANETS[j.antiscia.b].name} связаны по зеркальным градусам (орбис{" "}
-                  {j.antiscia.orb.toFixed(2).replace(".", ",")}°):{" "}
-                  {j.antiscia.kind === "antiscion" ? "скрытое соединение, тайная поддержка." : "скрытая помеха, тайное противодействие."}
-                </p>
-              </li>
-            )}
           </ul>
         </article>
       )}
@@ -261,8 +241,8 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
       <article className="r-card">
         <h3 className="r-card__title">Планеты в карте</h3>
         <p className="r-card__lead">
-          Семь традиционных планет. Дом — по правилу Лилли: планета в пределах 5° до куспида следующего дома
-          читается уже в нём.
+          Девять грах. Дом — целым знаком: в каком знаке планета, в том доме она и стоит. Раху и Кету не
+          управляют знаками, поэтому достоинство для них не указано.
         </p>
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Планеты в карте">
           <table className="planets">
@@ -270,8 +250,9 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
               <tr>
                 <th>Планета</th>
                 <th>Положение</th>
+                <th>Накшатра</th>
                 <th>Дом</th>
-                <th>Достоинства</th>
+                <th>Достоинство</th>
                 <th>Статус</th>
               </tr>
             </thead>
@@ -279,11 +260,14 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
               {j.planets.map((p) => (
                 <tr key={p.id} className={highlight.includes(p.id) ? "is-sig" : ""}>
                   <td>
-                    <span aria-hidden="true">{PLANETS[p.id].glyph + "︎"}</span> {PLANETS[p.id].name}
+                    <span aria-hidden="true">{grahaGlyph(p.id) + "︎"}</span> {grahaName(p.id)}
                   </td>
                   <td>{formatPosition(p.lon)}</td>
+                  <td>
+                    {p.nakshatra.name}, {p.nakshatra.pada}
+                  </td>
                   <td>{ROMAN[p.house - 1]}</td>
-                  <td>{describeState(p.state)}</td>
+                  <td>{dignityText(p)}</td>
                   <td>
                     {p.statuses.map((s) => (
                       <span key={s} className="chip">
@@ -315,9 +299,9 @@ export default function HoraryResult({ built, mainSite }: { built: Built; mainSi
       </div>
 
       <p className="disclaimer">
-        Хорарная астрология — традиция со своими правилами, а не точная наука. Расчёт делает то же, что
-        астролог-классик: находит сигнификаторов, аспекты и состояния планет по канону Лилли и складывает из
-        них предположение. Решение остаётся за вами. Информация носит информационно-развлекательный характер и
+        Астрология вопроса — традиция со своими правилами, а не точная наука. Карта строится по правилам
+        индийской астрологии вопроса (прашны): сидерический зодиак, аянамша Лахири, дома целыми знаками; из
+        управителей, караки и аспектов складывается предположение. Решение остаётся за вами. Информация носит информационно-развлекательный характер и
         не заменяет медицинскую, юридическую или психологическую помощь.
       </p>
     </div>

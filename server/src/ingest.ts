@@ -7,7 +7,7 @@ import { migrate, pool } from "./db.js";
 
 /**
  * Loads a book into the search index:
- *   npm run ingest -- book.docx --title "Христианская астрология" --author "Уильям Лилли" --topics work,money
+ *   npm run ingest -- book.docx --title "Практикум по индийской астрологии вопроса" --author "Олег Толмачёв" --topics work,money
  * --topics lists the question areas the book speaks to (see AREAS in chart.ts);
  * "general" marks a book that is searched for every question.
  * Supported: .txt .md .docx .pdf .fb2. Running again with the same slug
